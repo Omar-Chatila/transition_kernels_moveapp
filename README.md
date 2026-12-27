@@ -1,101 +1,192 @@
-# Name of App *(Give your app a short and informative title. Please adhere to our convention of Title Case without hyphens (e.g. My New App))*
+# State Transition Kernels
 
-MoveApps
+MoveApps App using `kernelcma` to fit state-dependent movement kernels from an
+already annotated `movingpandas.TrajectoryCollection`. The implementation follows
+`kernelcma/examples/demo_kernels.py`, with selectable kernel types, a separate
+time factor for heading-independent kernels, and reusable NumPy exports.
+It implements the kernel artifacts from thesis Section 7.4 (printed page 115,
+PDF page 135). Terrain-transition weights are outside this App's scope.
 
-Github repository: *github.com/yourAccount/Name-of-App* *(provide the link to the repository where the code of the App can be found)*
+The input collection is returned unchanged for subsequent workflow Apps.
 
-*(Note: all text in italics are instructions for filling out this template. Please replace or delete them before publishing your App.)*
+## Input and fitting
 
-*(Optional, but very helpful for Users: add here a screenshot or example figure of a typical result of the App, e.g. a plot, a map or a table. Save the image in the repository (e.g. in a folder `documentation/`) and include it with:*
-<p align="center">
-  <img alt="Screenshot of the Apps UI" src="documentation/screenshot_UI.png" width="600">
-</p>
-*)*
+Each trajectory must contain the selected annotation column (`state` by default).
+Numeric and text state labels are supported. Missing and numerically negative
+labels, including the segmentation sentinel `-1`, are unmodelled. Their fixes
+remain in the training sequence so removing a missing annotation cannot create
+an artificial displacement across that fix.
 
-## Description
-*Enter here the short description of the App that might also be used when filling out the description during App submission to MoveApps. This text is directly presented to Users that look through the list of Apps when compiling Workflows.*
+Trajectory IDs and timestamps come from the collection. Existing `utm_x` and
+`utm_y` coordinates are used when available; otherwise `kernelcma` projects
+geographic geometry to an estimated UTM CRS. Coordinates must represent metres.
+The backend infers a typical interval per trajectory in whole minutes and uses
+the median of these intervals. Sub-minute sampling is not supported by this
+adapter. Tracks with very different sampling intervals may require preparation
+in an upstream App.
 
-## Documentation
-*Enter here a detailed description of your App. What is it intended to be used for. Which steps of analyses are performed and how. Please be explicit about any detail that is important for use and understanding of the App and its outcomes. You might also refer to the sections below.*
+Displacements are pooled across trajectories separately for each state:
 
-### Application scope
-#### Generality of App usability
-*State here if the App was developed for a specific species, taxon or taxonomic group, or to answer a specific question. How might it influence the scope and utility of the App. This information will help the user to understand why the App might be producing no or odd results.*
+- **Heading-independent** kernels use map-coordinate displacements. They may be
+  anisotropic and do not assume Brownian diffusion. The backend calls this path
+  `brownian`; the App labels and filenames use `heading_independent`.
+- **Correlated** kernels rotate displacements using the previous fix as a
+  reference. In the current backend the positive x reference points from the
+  source fix towards the previous fix. Two consecutive accepted sampling
+  intervals are required, so correlated fitting needs at least three fixes.
 
-*Examples:*
+A displacement is assigned to the state at its source fix. As in the demo, the
+backend groups by trajectory ID and does not split at state or segment changes.
+Supply separate trajectories upstream if training must respect those boundaries.
+The fitted density is a regularized Gaussian mixture, rasterized over an
+automatically selected square containing the configured probability mass.
 
-This App was developed for any taxonomic group. 
+## Settings
 
-This App was developed using data of birds. 
+The defaults match the demo, with native model time for both types. Settings are
+defined in `appspec.json`; `app-configuration.json` can override them for local
+runs. Omitted settings receive these defaults.
 
-This App was developed using data of red deer. 
+| Setting | ID | Default | Meaning |
+| --- | --- | --- | --- |
+| State column | `state_col` | `state` | Existing annotation column in every trajectory. |
+| Kernel types | `kernel_mode` | `both` | `heading_independent`, `correlated`, or `both`. |
+| Heading-independent time factor | `time_factor` | `1.0` | Factor >= 1; model time = native interval / factor. Only heading-independent kernels are affected. |
+| Sampling interval tolerance | `dt_tolerance` | `0.1` | Relative tolerance around the native interval; 0.1 means ±10%. |
+| Kernel grid resolution | `resolution` | `201` | Odd number of cells per axis, >= 3. |
+| Retained probability mass | `mass_percentile` | `0.99` | Fraction strictly between 0 and 1 used to determine spatial support. |
+| Gaussian components | `n_components` | `3` | Positive integer; capped at the available sample count by the backend. |
+| Gaussian covariance type | `covariance_type` | `tied` | `tied`, `full`, `diag`, or `spherical`. |
+| Covariance regularization | `reg_covar` | `2.0` | Positive regularization in m². |
+| Minimum accepted steps per state | `min_steps` | `3` | Integer >= 3, applied separately to each state and kernel type. |
+| Random seed | `random_state` | `22` | Non-negative integer for Gaussian-mixture initialization. |
 
-This App was developed to identify kill sites, but can probably be used to identify any kind of location clusters like nests, dens or drinking holes.
+For native fixes every 15 minutes, `time_factor=3` gives a 300-second
+heading-independent kernel while correlated kernels still represent 900 seconds.
+The backend scales heading-independent displacements linearly with model time,
+capped at the observed displacement; it does not apply square-root diffusion
+scaling. The physical duration is stored as `dt_model_s` in each kernel export.
 
-#### Required data properties
-*State here the required and/or optimal data properties for this App to perform properly.*
+## Artifacts
 
-*Examples:*
+All files are written through `MoveAppsIo.create_artifacts_file`, which resolves
+`APP_ARTIFACTS_DIR` (locally `resources/output`).
 
-This App is only applicable to data that reflect range resident behavior. 
+- `correlated_overview.png` and/or `heading_independent_overview.png`: accepted
+  displacement histograms and fitted densities for the selected types.
+- `state_000_correlated.png`, `state_000_heading_independent.png`, etc.: one
+  density plot for each successfully fitted state/type combination.
+- `kernels_correlated.npz` and/or `kernels_heading_independent.npz`: one
+  self-contained file per successfully fitted kernel type, ready to download
+  and supply as an Auxiliary App File to a consuming App using the loader below.
+  Each contains normalized `float64` matrices for all fitted states and a JSON
+  `manifest` with typed state labels, skipped states, physical grid metadata,
+  native/model times, fitting configuration, units and axis conventions. No
+  pickle, ZIP extraction or additional metadata file is needed to load these.
+- `state_000_<mode>_rw.npy`, etc.: the same normalized matrices as individual
+  files. These can be passed to the RW native kernel factory; using them for
+  physical walks also requires the range and time metadata from the bundle.
+- `state_000_kernels.zip`, etc.: one archive per state with at least one fitted
+  kernel. It contains `<mode>.npy` (density array), `<mode>.npz` (density plus
+  all available kernel metadata), and `metadata.json` (state label, column,
+  native/model times, fitting configuration, filenames and skipped fits).
+- `kernels_summary.json`: maps numeric file indices to original state labels
+  and records fitted/skipped types for every state. Its `bundles` mapping names
+  the reusable per-mode NPZ files; each fitted entry links its `rw_matrix`,
+  `rw_bundle` and `array_key`.
 
-The data should have a fix rate of at least 1 location per 30 minutes. 
+File indices follow the backend's sorted state order and are not state labels.
+This also supports labels containing characters unsuitable for filenames.
+NPZ metadata includes `Z`, `rnge` (half-width in metres), `reso`, `dx`,
+`radius_cells`, `retained_mass`, `mass_percentile`, `state_value` (text), `mode`
+and `dt_model_s`. The ZIP files keep the fitted densities for diagnostics.
+Density values have units 1/m²; `Z.sum() * dx**2` is the retained probability,
+not necessarily 1. The reusable `*_rw.npy` matrices and per-mode bundles instead
+contain discrete probability masses with sum 1, matching
+`StateDependentWalker.get_kernels()` in the sibling `RW-Python-gitlab` package.
+Normalization preserves the fitted support and orientation: arrays use
+`[y, x]`, with rows increasing towards positive y. Correlated matrices retain
+the backend's source-to-previous-fix reference; the RW backend creates the
+eight directional kernels at runtime.
 
-The App should work for any kind of (location) data.
+## Reuse in randomwalks
 
-### Input type
-*Indicate which type of input data the App requires.*
+`app/kernel_io.py` provides a portable loader requiring only NumPy. A consuming
+MoveApp can include this module and use `load_kernel_bundle(auxiliary_path)`.
+The current RW package has no general NPZ importer. This adapter installs the
+same fields as `get_kernels()` and performs its usual trajectory/terrain
+preparation if needed, without fitting or changing the supplied state labels.
+Use the same state definitions and metric coordinate axes when reusing kernels;
+numeric state IDs alone do not describe the meaning of a behavioral state.
 
-*Example:* `movingpandas.TrajectoryCollection`
+From this repository, in an environment with `random_walk` installed:
 
-### Output type
-*Indicate which type of output data the App produces to be passed on to subsequent Apps.*
+```python
+from app.kernel_io import load_kernel_bundle
+from randomwalks import StateDependentWalker
+from randomwalks.bindings.data_structures.Terrain import Animal
+from randomwalks.core.MovementPolicy import AdaptiveKernelMovementPolicy
 
-*Example:* `movingpandas.TrajectoryCollection`
+bundle = load_kernel_bundle("resources/output/kernels_heading_independent.npz")
+# `data` is a TrajectoryCollection annotated with the original state meanings.
+with StateDependentWalker(
+    data=data,
+    animal_type=Animal.TERRESTRIAL,
+    resolution=201,
+    out_directory="rw_output",
+    movement_policy=AdaptiveKernelMovementPolicy(),
+) as walker:
+    bundle.apply_to(walker)
+    walks = walker.generate_walks(amount=1, max_cell_size=10)
+```
 
-### Artefacts
-*If the App creates artefacts (e.g. csv, pdf, jpeg, shapefiles, etc), please list them here and describe each.*
+Choose `kernels_correlated.npz` for correlated walks. `apply_to()` selects the
+RW mode (`is_brownian` is RW's legacy name for heading-independent), restores
+the state column, and installs per-state range and `dt_model_s` metadata.
+Call walk/UD generation without a `kernels=` override: the current RW external
+array override does not forward per-state model time. With this adapter,
+`AdaptiveKernelMovementPolicy` receives the exported timestep, including a
+heading-independent time factor greater than one. States with insufficient
+training data remain absent; RW's unmodelled-state policy handles those fixes.
 
-*Example:* `rest_overview.csv`: csv-file with Table of all rest site properties
+The portable bundle format is `moveapps.transition-kernels`, version 1. NPZ keys
+`state_000`, `state_001`, etc. hold the matrices; `manifest` is a scalar Unicode
+JSON string. `manifest.states` maps each `array_key` to its original typed label
+and metadata (`rnge`, `reso`, `dx`, `radius_cells`, `retained_mass`,
+`mass_percentile`, `dt_model_s`). The loader uses `allow_pickle=False` and rejects
+unsupported versions, invalid matrices, normalization errors and inconsistent
+grid/time metadata. ZIP diagnostics from earlier versions are separate from
+this reusable format.
 
-### Settings 
-*Please list and define all settings/parameters that the App requires to be set by the App user, if necessary including their unit. Please first state the Setting name the user encounters in the Settings menu defined in the `appspec.json`, and between brackets the argument name used in the code of the Python function, to be able to identify it quickly in the code if needed. Please also state the default value, if there is one.*
+## Errors and skipped states
 
-*Example:* `Radius of resting site` (radius): Defined radius the animal has to stay in for a given duration of time for it to be considered resting site. Unit: `metres`. Default: `1000`.
+Missing annotation columns, empty input and invalid settings produce descriptive
+errors. A state/type with insufficient accepted steps is logged and marked
+`insufficient_steps`; other fits are still exported. If no selected kernel can
+be fitted, the App raises an error after writing the summary and overview plots.
+Figures are closed after export, including when fitting fails.
 
-### Changes in output data
-*Specify here how and if the App modifies the input data. Describe clearly what e.g. each additional column means.*
+The supplied RW test collection has 12 trajectories and 811 points with states
+`0`, `1`, and two `-1` fixes. With the demo tolerance of 0.1, state `0` has no
+accepted correlated displacements. Its heading-independent kernel and both
+kernels for state `1` are exported. Adjust `dt_tolerance` to include a wider
+range of sampling intervals when scientifically appropriate.
 
-*Examples:*
+## Local execution and validation
 
-The App adds to the input data the columns `Max_dist` and `Avg_dist`. They contain the maximum distance to the provided focal location and the average distance to it over all locations. 
+For local development against the sibling source checkout:
 
-The App filters the input data as selected by the user. 
+```bash
+python -m venv .venv
+.venv/bin/python -m pip install -e ../kernelcma pluggy python-dotenv deprecated
+.venv/bin/python -m unittest
+.venv/bin/python sdk.py
+```
 
-The output data is the outcome of the model applied to the input data. 
-
-The input data remains unchanged.
-
-### Errors and null handling
-*Please describe here the most common errors of the App: how they occur and the best ways of solving them. You can also indicate for settings, as well as for the input data, which behaviour the App is supposed to show in case of errors or NULL values/input, including possible errors that can happen if settings/parameters are improperly set. Add here also any other important information that you find the User should be aware of.*
-
-*Examples:*
-
-**Setting `radius`:** If no radius AND no duration are given, the input data set is returned with a warning. If no radius is given (NULL), but a duration is defined then a default radius of 1000m = 1km is set. 
-
-**Input data:** If the input data contain fewer than 3 locations per track, the App stops with an error message stating which tracks are affected.
-
-**Common error:** If the App is used on data with a very low fix rate, no resting sites are found and the App returns an empty data set. Adapt the settings `radius` and `duration` to the resolution of your data.
-
-### Technical details
-*Optional, but recommended. Summarize here how the App works "under the hood", so that Users and developers can get a quick idea of the methods, dependencies and assumptions without having to read the code. Keep it short (a few sentences or bullet points) and mention only what is not already obvious from the sections above.*
-
-*Suggested points to cover:*
-
-- *The main library/package(s) the core calculation relies on, ideally naming the central function(s) (e.g.`movingpandas`, `geopandas`, `scikit-learn`, `statsmodels`).*
-- *The method or algorithm applied, and the reference/publication it is based on, if any.*
-- *Assumptions made in the code (e.g. the locations are assumed to be independent).*
-- *The level at which the data are processed (e.g. per track/individual, per track and year, on the whole data set at once).*
-- *Anything relevant for performance (e.g. runtime or memory increases strongly with the number of locations, parallelization).*
-- *Known simplifications or limitations of the implementation.*
-
+`.env` selects the supplied annotated RW collection for the SDK run. The file
+has a `.pickle` suffix but contains gzip data; `MoveAppsPickle` detects this
+automatically. The SDK additionally saves the unchanged collection as
+`resources/output/output.pickle.gz`. The tests exercise that supplied collection,
+mode selection, time-factor scaling, custom labels, invalid settings and skipped
+fits. `environment.yml` provides the MoveApps Conda environment and installs
+`kernelcma` from its Git repository.

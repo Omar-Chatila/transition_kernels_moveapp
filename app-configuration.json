@@ -1,4 +1,13 @@
 {
-  "app-name": "MoveApps Python SDK",
-  "year": 2014
+  "state_col": "state",
+  "kernel_mode": "heading_independent",
+  "time_factor": 2.0,
+  "dt_tolerance": 0.5,
+  "resolution": 201,
+  "mass_percentile": 0.99,
+  "n_components": 2,
+  "covariance_type": "tied",
+  "reg_covar": 2.0,
+  "min_steps": 3,
+  "random_state": 22
 }

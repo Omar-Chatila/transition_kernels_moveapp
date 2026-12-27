@@ -2,67 +2,107 @@
   "version": "1.2",
   "settings": [
     {
-      "id": "app-name",
-      "name": "App Name",
-      "description": "You can personalize the app name.",
-      "default": "Python SDK",
+      "id": "state_col",
+      "name": "State column",
+      "description": "Column containing the existing state annotations in each trajectory. Numeric or text labels are supported; missing and negative states are unmodelled.",
+      "defaultValue": "state",
       "type": "STRING"
     },
     {
-      "id": "year",
-      "name": "The year",
-      "description": "Enter the year for which you want to keep the data",
-      "defaultValue": 1960,
+      "id": "kernel_mode",
+      "name": "Kernel types",
+      "description": "Fit heading-independent kernels (map-coordinate displacements), correlated kernels (displacements rotated relative to the previous step), or both. All selected types are fitted separately for each state across trajectories.",
+      "defaultValue": "both",
+      "type": "RADIOBUTTONS",
+      "options": [
+        {"value": "heading_independent", "displayText": "Heading-independent kernels"},
+        {"value": "correlated", "displayText": "Correlated kernels"},
+        {"value": "both", "displayText": "Both kernel types"}
+      ]
+    },
+    {
+      "id": "time_factor",
+      "name": "Heading-independent time factor",
+      "description": "Heading-independent kernels only: divide the inferred native observation interval by this factor (>= 1). For 15-minute fixes, factor 3 gives a 5-minute kernel. Correlated kernels always use the native interval.",
+      "defaultValue": 1.0,
+      "type": "DOUBLE"
+    },
+    {
+      "id": "dt_tolerance",
+      "name": "Sampling interval tolerance",
+      "description": "Maximum relative deviation from the inferred native observation interval (>= 0). For example, 0.1 accepts intervals within +/-10%. Correlated kernels require both consecutive intervals to pass this check.",
+      "defaultValue": 0.1,
+      "type": "DOUBLE"
+    },
+    {
+      "id": "resolution",
+      "name": "Kernel grid resolution",
+      "description": "Number of raster cells per axis, an odd integer >= 3. The spatial range is determined automatically for each state and kernel type. Larger values increase runtime and file size.",
+      "defaultValue": 201,
       "type": "INTEGER"
     },
     {
-      "id": "auxiliary-file-a",
-      "name": "Your message",
-      "description": "You can personalize the app by providing a file.",
-      "type": "USER_FILE"
-    }
-  ],
-  "providedAppFiles": [
+      "id": "mass_percentile",
+      "name": "Retained probability mass",
+      "description": "Probability mass used to determine the automatic spatial range, strictly between 0 and 1. For example, 0.99 retains 99% of the fitted Gaussian-mixture probability.",
+      "defaultValue": 0.99,
+      "type": "DOUBLE"
+    },
     {
-      "settingId": "auxiliary-file-a",
-      "from": "resources/auxiliary/user-files/provided-app-files/auxiliary-file-a/sample.txt"
+      "id": "n_components",
+      "name": "Gaussian components",
+      "description": "Number of Gaussian components per state and kernel type (integer >= 1). The backend caps this number at the available sample count.",
+      "defaultValue": 3,
+      "type": "INTEGER"
+    },
+    {
+      "id": "covariance_type",
+      "name": "Gaussian covariance type",
+      "description": "Covariance model of the Gaussian mixture. Tied uses one shared full covariance matrix; full fits one per component; diagonal and spherical impose simpler shapes.",
+      "defaultValue": "tied",
+      "type": "RADIOBUTTONS",
+      "options": [
+        {"value": "tied", "displayText": "Tied"},
+        {"value": "full", "displayText": "Full"},
+        {"value": "diag", "displayText": "Diagonal"},
+        {"value": "spherical", "displayText": "Spherical"}
+      ]
+    },
+    {
+      "id": "reg_covar",
+      "name": "Covariance regularization",
+      "description": "Positive value added to covariance diagonals (square metres) to stabilize fitting when displacements are sparse, identical, or nearly collinear.",
+      "defaultValue": 2.0,
+      "type": "DOUBLE"
+    },
+    {
+      "id": "min_steps",
+      "name": "Minimum accepted steps per state",
+      "description": "Minimum number of accepted displacements for fitting each state and kernel type (integer >= 3). States below this threshold are reported and skipped. The app fails if no kernel can be fitted.",
+      "defaultValue": 3,
+      "type": "INTEGER"
+    },
+    {
+      "id": "random_state",
+      "name": "Random seed",
+      "description": "Non-negative integer seed for reproducible Gaussian-mixture fitting.",
+      "defaultValue": 22,
+      "type": "INTEGER"
     }
   ],
-  "license": {
-    "key": "MIT"
-  },
+  "license": {"key": "MIT"},
   "language": "eng",
-  "keywords": [
-    "example",
-    "template"
-  ],
+  "keywords": ["transition kernels", "movement ecology", "behaviour", "Gaussian mixture"],
   "people": [
     {
-      "firstName": "Charles",
+      "firstName": "Omar",
       "middleInitials": null,
-      "lastName": "Darwin",
-      "email": "creator@example.com",
-      "roles": [
-        "author",
-        "creator"
-      ],
+      "lastName": "Chatila",
+      "email": "omar.chatila@tu-dortmund.de",
+      "roles": ["author", "creator"],
       "orcid": null,
       "affiliation": null,
       "affiliationRor": null
     }
-  ],
-  "funding": [
-    {
-      "name": "funder name",
-      "comment": "grant for App"
-    }
-  ],
-  "references": [
-    {
-      "type": "IsDescribedBy",
-      "note": "Darwin, C. 1900. The creation. Journal XY. 1-2",
-      "url": "https://anylink.xyz"
-    }
   ]
 }
-

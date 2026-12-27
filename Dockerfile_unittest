@@ -7,7 +7,7 @@ ENV ENV_PREFIX=${PROJECT_DIR}/conda
 
 # the app
 WORKDIR $PROJECT_DIR
-COPY sdk.py environment.yml ./
+COPY sdk.py environment.yml appspec.json app-configuration.json ./
 COPY sdk/ ./sdk/
 COPY resources/ ./resources/
 COPY tests/ ./tests/

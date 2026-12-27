@@ -3,9 +3,20 @@ channels:
   - conda-forge
 dependencies:
   - python=3.14
+  - pip
+  - git
   - pandas
+  - numpy
   - geopandas
   - movingpandas
+  - pyproj
+  - matplotlib
+  - compilers
+  - binutils
+  - cmake
   - pluggy
   - python-dotenv
   - deprecated
+
+  - pip:
+    - "kernelcma @ git+https://github.com/Omar-Chatila/cma_kernels.git@main"
